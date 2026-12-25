@@ -1,4 +1,4 @@
--- SEYHANHUB AA HELPER (mobile Delta): Auto Buy + Anti-Ragdoll
+-- SEYHANHUB AA HELPER (mobile Delta): Auto Buy + Anti-Ragdoll + FPS Boost
 if _G.__SeyhanAAStop then pcall(_G.__SeyhanAAStop) end
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -623,7 +623,7 @@ end
 local function round(o, r) make("UICorner", { CornerRadius = UDim.new(0, r) }, o) end
 local white, dark = Color3.new(1, 1, 1), Color3.fromRGB(24, 24, 28)
 
-local win = make("Frame", { Size = UDim2.fromOffset(160, 98), Position = UDim2.new(0, 20, 0.3, 0),
+local win = make("Frame", { Size = UDim2.fromOffset(160, 131), Position = UDim2.new(0, 20, 0.3, 0),
     BackgroundColor3 = Color3.fromRGB(10, 10, 12), BorderSizePixel = 0, Active = true }, gui)
 round(win, 10)
 make("UIStroke", { Color = Color3.fromRGB(214, 38, 52), Thickness = 1.2 }, win)
@@ -661,6 +661,89 @@ toggle(63, "ANTI-RAGDOLL", function(on)
     if not on and HUB.controls then pcall(function() HUB.controls:Enable() end) end
 end)
 
+toggle(96, "FPS BOOST", setFpsBoost)
+
+-- FPS BOOST: gorseli sadelestirir, kapatinca her seyi eski haline getirir
+local Lighting = game:GetService("Lighting")
+local fpsSaved = setmetatable({}, { __mode = "k" })
+local fpsConns, fpsRun, oldQuality, oldCap = {}, 0, nil, nil
+
+local function fpsSet(obj, prop, value)
+    pcall(function()
+        local old = obj[prop]
+        if old == value then return end
+        obj[prop] = value
+        local rec = fpsSaved[obj] or {}
+        if rec[prop] == nil then rec[prop] = old end
+        fpsSaved[obj] = rec
+    end)
+end
+
+local function fpsApply(o)
+    if o:IsA("BasePart") then
+        fpsSet(o, "CastShadow", false)
+        fpsSet(o, "Reflectance", 0)
+        if not o:IsA("Terrain") then fpsSet(o, "Material", Enum.Material.SmoothPlastic) end
+    elseif o:IsA("Decal") then -- Texture da Decal sayilir
+        fpsSet(o, "Transparency", 1)
+    elseif o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke")
+        or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("PostEffect") then
+        fpsSet(o, "Enabled", false)
+    elseif o:IsA("Explosion") then
+        fpsSet(o, "Visible", false)
+    elseif o:IsA("Atmosphere") then
+        fpsSet(o, "Density", 0)
+    end
+end
+
+local function setFpsBoost(on)
+    fpsRun += 1
+    local run = fpsRun
+    for _, c in ipairs(fpsConns) do c:Disconnect() end
+    table.clear(fpsConns)
+    if not on then
+        for obj, rec in pairs(fpsSaved) do
+            for prop, value in pairs(rec) do pcall(function() obj[prop] = value end) end
+        end
+        table.clear(fpsSaved)
+        if oldQuality then pcall(function() settings().Rendering.QualityLevel = oldQuality end) end
+        if oldCap and setfpscap then pcall(setfpscap, oldCap) end
+        oldQuality, oldCap = nil, nil
+        return
+    end
+    pcall(function()
+        oldQuality = settings().Rendering.QualityLevel
+        settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+    end)
+    if setfpscap then
+        oldCap = (getfpscap and getfpscap()) or 60
+        pcall(setfpscap, 999)
+    end
+    fpsSet(Lighting, "GlobalShadows", false)
+    fpsSet(Lighting, "EnvironmentDiffuseScale", 0)
+    fpsSet(Lighting, "EnvironmentSpecularScale", 0)
+    local terrain = workspace.Terrain
+    fpsSet(terrain, "WaterWaveSize", 0)
+    fpsSet(terrain, "WaterWaveSpeed", 0)
+    fpsSet(terrain, "WaterReflectance", 0)
+    fpsSet(terrain, "Decoration", false)
+    for _, root in ipairs({ workspace, Lighting }) do
+        fpsConns[#fpsConns + 1] = root.DescendantAdded:Connect(function(o)
+            task.defer(function() if run == fpsRun then fpsApply(o) end end)
+        end)
+    end
+    -- parca parca tara, oyun donmasin
+    task.spawn(function()
+        for _, root in ipairs({ workspace, Lighting }) do
+            for i, o in ipairs(root:GetDescendants()) do
+                if run ~= fpsRun then return end
+                fpsApply(o)
+                if i % 500 == 0 then task.wait() end
+            end
+        end
+    end)
+end
+
 local dragInput, startInput, startPos
 bar.InputBegan:Connect(function(input)
     local t = input.UserInputType
@@ -684,6 +767,7 @@ end)
 local function stop()
     HUB.setBuyScan(false)
     adminHelper:stop()
+    setFpsBoost(false)
     moveConn:Disconnect()
     endConn:Disconnect()
     gui:Destroy()
