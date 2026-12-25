@@ -610,6 +610,109 @@ do
     end
 end
 
+-- FPS BOOST: gorseli sadelestirir, kapatinca her seyi eski haline getirir
+-- (butonlardan ONCE tanimlanmali)
+local Lighting = game:GetService("Lighting")
+local fpsSaved = setmetatable({}, { __mode = "k" })
+local fpsConns, fpsRun, oldQuality, oldCap = {}, 0, nil, nil
+
+local function fpsSet(obj, prop, value)
+    pcall(function()
+        local old = obj[prop]
+        if old == value then return end
+        obj[prop] = value
+        local rec = fpsSaved[obj] or {}
+        if rec[prop] == nil then rec[prop] = old end
+        fpsSaved[obj] = rec
+    end)
+end
+
+local fpsRemoved = {} -- gecici olarak cikarilanlar -> eski Parent
+
+local function fpsApply(o)
+    if o:IsA("BasePart") then
+        if o:IsA("Terrain") then return end
+        fpsSet(o, "CastShadow", false)
+        fpsSet(o, "Reflectance", 0)
+        fpsSet(o, "Material", Enum.Material.SmoothPlastic)
+        if o:IsA("MeshPart") then fpsSet(o, "TextureID", "") end
+    elseif o:IsA("SurfaceAppearance") then -- agir PBR dokular
+        local parent = o.Parent
+        if parent and pcall(function() o.Parent = nil end) then fpsRemoved[o] = parent end
+    elseif o:IsA("SpecialMesh") then
+        fpsSet(o, "TextureId", "")
+    elseif o:IsA("Decal") then -- Texture da Decal sayilir
+        fpsSet(o, "Transparency", 1)
+    elseif o:IsA("Shirt") then
+        fpsSet(o, "ShirtTemplate", "")
+    elseif o:IsA("Pants") then
+        fpsSet(o, "PantsTemplate", "")
+    elseif o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke")
+        or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("PostEffect") or o:IsA("Light")
+        or o:IsA("Highlight") or o:IsA("Clouds") then
+        fpsSet(o, "Enabled", false)
+    elseif o:IsA("Explosion") then
+        fpsSet(o, "Visible", false)
+    elseif o:IsA("Atmosphere") then
+        fpsSet(o, "Density", 0)
+        fpsSet(o, "Haze", 0)
+        fpsSet(o, "Glare", 0)
+    end
+end
+
+local function setFpsBoost(on)
+    fpsRun += 1
+    local run = fpsRun
+    for _, c in ipairs(fpsConns) do c:Disconnect() end
+    table.clear(fpsConns)
+    if not on then
+        for obj, rec in pairs(fpsSaved) do
+            for prop, value in pairs(rec) do pcall(function() obj[prop] = value end) end
+        end
+        table.clear(fpsSaved)
+        for obj, parent in pairs(fpsRemoved) do
+            if parent:IsDescendantOf(game) then pcall(function() obj.Parent = parent end) end
+        end
+        table.clear(fpsRemoved)
+        if oldQuality then pcall(function() settings().Rendering.QualityLevel = oldQuality end) end
+        if oldCap and setfpscap then pcall(setfpscap, oldCap) end
+        oldQuality, oldCap = nil, nil
+        return
+    end
+    pcall(function()
+        oldQuality = settings().Rendering.QualityLevel
+        settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+    end)
+    if setfpscap then
+        oldCap = (getfpscap and getfpscap()) or 60
+        pcall(setfpscap, 999)
+    end
+    fpsSet(Lighting, "GlobalShadows", false)
+    fpsSet(Lighting, "FogEnd", 9e9)
+    fpsSet(Lighting, "EnvironmentDiffuseScale", 0)
+    fpsSet(Lighting, "EnvironmentSpecularScale", 0)
+    local terrain = workspace.Terrain
+    fpsSet(terrain, "WaterWaveSize", 0)
+    fpsSet(terrain, "WaterWaveSpeed", 0)
+    fpsSet(terrain, "WaterReflectance", 0)
+    fpsSet(terrain, "Decoration", false)
+    for _, root in ipairs({ workspace, Lighting }) do
+        fpsConns[#fpsConns + 1] = root.DescendantAdded:Connect(function(o)
+            task.defer(function() if run == fpsRun then fpsApply(o) end end)
+        end)
+    end
+    -- parca parca tara, oyun donmasin
+    task.spawn(function()
+        for _, root in ipairs({ workspace, Lighting }) do
+            for i, o in ipairs(root:GetDescendants()) do
+                if run ~= fpsRun then return end
+                fpsApply(o)
+                if i % 500 == 0 then task.wait() end
+            end
+        end
+    end)
+end
+
 local gui = Instance.new("ScreenGui")
 gui.Name, gui.ResetOnSpawn, gui.DisplayOrder = "SeyhanAAHelper", false, 50
 gui.Parent = (gethui and gethui()) or PlayerGui
@@ -660,89 +763,7 @@ toggle(63, "ANTI-RAGDOLL", function(on)
     -- kapatinca kontroller kilitli kalmasin
     if not on and HUB.controls then pcall(function() HUB.controls:Enable() end) end
 end)
-
 toggle(96, "FPS BOOST", setFpsBoost)
-
--- FPS BOOST: gorseli sadelestirir, kapatinca her seyi eski haline getirir
-local Lighting = game:GetService("Lighting")
-local fpsSaved = setmetatable({}, { __mode = "k" })
-local fpsConns, fpsRun, oldQuality, oldCap = {}, 0, nil, nil
-
-local function fpsSet(obj, prop, value)
-    pcall(function()
-        local old = obj[prop]
-        if old == value then return end
-        obj[prop] = value
-        local rec = fpsSaved[obj] or {}
-        if rec[prop] == nil then rec[prop] = old end
-        fpsSaved[obj] = rec
-    end)
-end
-
-local function fpsApply(o)
-    if o:IsA("BasePart") then
-        fpsSet(o, "CastShadow", false)
-        fpsSet(o, "Reflectance", 0)
-        if not o:IsA("Terrain") then fpsSet(o, "Material", Enum.Material.SmoothPlastic) end
-    elseif o:IsA("Decal") then -- Texture da Decal sayilir
-        fpsSet(o, "Transparency", 1)
-    elseif o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke")
-        or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("PostEffect") then
-        fpsSet(o, "Enabled", false)
-    elseif o:IsA("Explosion") then
-        fpsSet(o, "Visible", false)
-    elseif o:IsA("Atmosphere") then
-        fpsSet(o, "Density", 0)
-    end
-end
-
-local function setFpsBoost(on)
-    fpsRun += 1
-    local run = fpsRun
-    for _, c in ipairs(fpsConns) do c:Disconnect() end
-    table.clear(fpsConns)
-    if not on then
-        for obj, rec in pairs(fpsSaved) do
-            for prop, value in pairs(rec) do pcall(function() obj[prop] = value end) end
-        end
-        table.clear(fpsSaved)
-        if oldQuality then pcall(function() settings().Rendering.QualityLevel = oldQuality end) end
-        if oldCap and setfpscap then pcall(setfpscap, oldCap) end
-        oldQuality, oldCap = nil, nil
-        return
-    end
-    pcall(function()
-        oldQuality = settings().Rendering.QualityLevel
-        settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
-    end)
-    if setfpscap then
-        oldCap = (getfpscap and getfpscap()) or 60
-        pcall(setfpscap, 999)
-    end
-    fpsSet(Lighting, "GlobalShadows", false)
-    fpsSet(Lighting, "EnvironmentDiffuseScale", 0)
-    fpsSet(Lighting, "EnvironmentSpecularScale", 0)
-    local terrain = workspace.Terrain
-    fpsSet(terrain, "WaterWaveSize", 0)
-    fpsSet(terrain, "WaterWaveSpeed", 0)
-    fpsSet(terrain, "WaterReflectance", 0)
-    fpsSet(terrain, "Decoration", false)
-    for _, root in ipairs({ workspace, Lighting }) do
-        fpsConns[#fpsConns + 1] = root.DescendantAdded:Connect(function(o)
-            task.defer(function() if run == fpsRun then fpsApply(o) end end)
-        end)
-    end
-    -- parca parca tara, oyun donmasin
-    task.spawn(function()
-        for _, root in ipairs({ workspace, Lighting }) do
-            for i, o in ipairs(root:GetDescendants()) do
-                if run ~= fpsRun then return end
-                fpsApply(o)
-                if i % 500 == 0 then task.wait() end
-            end
-        end
-    end)
-end
 
 local dragInput, startInput, startPos
 bar.InputBegan:Connect(function(input)
